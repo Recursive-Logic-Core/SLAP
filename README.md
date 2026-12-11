@@ -53,7 +53,7 @@ Modern data serialization formats (JSON, YAML, XML) carry massive historical bal
 
 1. **Zero Syntax Overhead:** Only semantic data and explicit prefix markers exist. Structural depth is declared strictly at index `0` of each line.
 2. **Deterministic Single-Pass Parsing (O(N)):** Evaluated strictly line-by-line using a lightweight finite-state machine. No lookaheads, no backtrack buffers, and no recursion overhead.
-3. **Cascading State Inheritance & Dynamic Scope:** Attributes defined at depth $N$ arm the state register strictly forward for all subsequent child nodes and sub-branches declared after them. Prior siblings remain completely immutable.
+3. **Cascading State Inheritance & Dynamic Scope:** Attributes defined at depth $N$ attach to the node declared at depth $N$ immediately after them and cascade forward to all subsequent child nodes. Prior siblings remain completely immutable.
 4. **Visual Depth Indexing & Strict Identifiers:** Eliminates ambiguous whitespace within identifiers (using `_`), making structural misalignment immediately visible.
 5. **Drop-in In-Memory Gateway:** Persistence layers remain standard (JSON/SQL). SLAP operates strictly in-memory prior to model ingestion to eliminate token bloat.
 
@@ -61,14 +61,14 @@ Modern data serialization formats (JSON, YAML, XML) carry massive historical bal
 
 ## Structural Determinism vs. JSON Fallibility
 
-Comparing prefix-based hierarchies to bracketed formats often introduces false equivalencies regarding syntax errors. In practice, SLAP enforces significantly higher structural visibility and a lower error surface area than JSON:
+Comparing prefix-based hierarchies to bracketed formats often introduces false equivalencies regarding syntax errors. In practice, SLAP enforces significantly higher structural visibility and a narrow error surface area than JSON:
 
 - **Elimination of Invisible Structural Drift:**  
   In JSON, a misplaced closing bracket `}` silently shifts an entire branch into an incorrect parent scope while remaining 100% syntactically valid. The parser accepts it, introducing silent logical corruption that is difficult to locate across large files. In SLAP, depth is declared explicitly at index `0` of each line (`-`, `--`, `---`). Hierarchy is visually auditable at a glance.
 - **Strict Whitespace Boundaries:**  
   By disallowing ambiguous whitespace within identifiers, malformed tokens and indentation slips stand out immediately. There are no trailing-comma syntax aborts, no unescaped quote errors, and no dangling delimiter states.
 - **Symmetrical Structural Responsibility:**  
-  No serialization format can correct an author who misunderstands their own data hierarchy. If an element is declared under the wrong parent node, both JSON and SLAP will faithfully parse that incorrect relationship. However, SLAP guarantees that this hierarchy is transmitted with **zero bracket-closure failure vectors** and **minimal token overhead** during automated state transitions.
+  No serialization format can correct an author who misunderstands their own data hierarchy. If an element is declared under the wrong parent node, both JSON and SLAP will faithfully parse that relationship. However, SLAP guarantees that this hierarchy is transmitted with **zero bracket-closure failure vectors** and **minimal token overhead** during automated state transitions.
 
 ---
 
@@ -80,7 +80,7 @@ Comparing prefix-based hierarchies to bracketed formats often introduces false e
 - Node identifiers use underscores for separation (`cluster_alpha`, `node_01`).
 
 ### 2. Attributes & States (`.`, `..`, `...`)
-- **Prefix Depth Binding & Dual Attachment:** The dot count strictly targets that specific hierarchical register (`.` = Depth 1, `..` = Depth 2, etc.). Attributes declared directly under a node attach to that active node at Depth $N$ **and** arm the state register for all subsequent child nodes ($N+1$).
+- **Prefix Depth Binding & Forward Attachment:** The dot count strictly targets that specific hierarchical register (`.` = Depth 1, `..` = Depth 2, etc.). Attributes declared at depth $N$ bind to the node declared at depth $N$ immediately after them and cascade down to all subsequent child nodes ($N+1$).
 - **Strict Forward Causality:** Attributes apply exclusively to downstream nodes declared after the attribute statement. Prior siblings remain completely immutable.
 - **Scope Isolation & Transition:** Declaring a new attribute block at depth $N$ flushes the active register at depth $N$ and clears all deeper child registers. Sub-nodes inherit strictly the currently active scope stack, preventing data bleed across sibling branches.
 - **Explicit Register Reset (Empty States):** A bare dot line matching depth $N$ (e.g. `..`) flushes that depth and all deeper registers. It is the canonical operator to declare that a subsequent sibling carries zero own attributes after a predecessor that declared them.
@@ -101,7 +101,7 @@ SLAP deliberately rejects syntax bloat for exotic edge cases, adhering strictly 
   Complex, disjoint, or non-linear state requirements do not require new syntax operators. They are mapped using the existing primitives (`-`, `.`) through deliberate structural explicitness (e.g., branch isolation or localized redeclaration).
   
 - **Graceful Structural Redundancy:**  
-  In scenarios where strict state isolation requires breaking a shared cascade, authors simply introduce an explicit intermediate node or repeat an attribute. Even when intentionally redundant, SLAP's character payload and token density remain vastly superior to equivalent multi-level JSON/YAML envelopes.
+  In scenarios where strict state isolation requires breaking a shared cascade, authors simply introduce an explicit intermediate node or repeat an attribute. Even when intentionally redundant, SLAP's character payload and token density remain comparable or superior to equivalent multi-level JSON/YAML envelopes.
 
 - **Invariant Parser Contract:**  
   The reference engine (`SLAP.py`) evaluates strictly line-by-line in a single pass (O(N)). It requires zero lookahead buffers and does not negotiate data validity. Whether a tree is hyper-compressed or structurally explicit, the parsing behavior remains entirely deterministic.
@@ -120,38 +120,16 @@ SLAP deliberately rejects syntax bloat for exotic edge cases, adhering strictly 
 --node_02
 ..maintenance:true
 --node_03
+..role:worker
+--node_04
 ```
 
-### Legacy JSON Representation
+### Compact JSON Representation (Equivalent Logical Tree)
 ```json
-{
-  "cluster_alpha": {
-    "zone": "eu_central",
-    "security": "strict",
-    "nodes": [
-      { 
-        "id": "node_01", 
-        "zone": "eu_central", 
-        "security": "strict" 
-      },
-      { 
-        "id": "node_02", 
-        "zone": "eu_central", 
-        "security": "strict", 
-        "role": "backup" 
-      },
-      { 
-        "id": "node_03", 
-        "zone": "eu_central", 
-        "security": "strict", 
-        "maintenance": "true" 
-      }
-    ]
-  }
-}
+{"cluster_alpha":{"zone":"eu_central","security":"strict","node_01":{},"node_02":{"role":"backup"},"node_03":{"maintenance":true},"node_04":{"role":"worker"}}}
 ```
 
-*Result: On the example above, SLAP reduces character payload by over 50%, completely removes bracket-closure failure vectors, and remains deterministically parseable in O(N) even when paths are declared redundantly.*
+*Architectural Result: Compared against compact JSON, YAML, and TOON on identical hierarchical payloads, SLAP strips away structural delimiters (`{}`, `[]`, `""`, `,`), removes bracket-closure failure vectors, and remains deterministically parseable in a single $O(N)$ pass—with optional sibling hoisting (`hoist=True`) and grouping (`group=True`) when identical attribute blocks repeat across nodes.*
 
 ---
 
@@ -173,6 +151,8 @@ raw_slap_data = """
 --gamma
 ..maintenance:true
 --delta
+..role:standby
+--epsilon
 """
 
 # Extract flat node records
