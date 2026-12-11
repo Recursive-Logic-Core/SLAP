@@ -87,17 +87,17 @@ class SLAPParser:
                         for i, reg in enumerate(self.scope_attrs)
                     ]
 
-                # 1. Unwind stack down to node depth
+                # 1. Unwind stack down to node depth and clear sibling-level registers
                 while len(self.node_stack) >= depth:
                     self.node_stack.pop()
-                if len(self.scope_attrs) > depth:
-                    self.scope_attrs = self.scope_attrs[:depth]
+                if len(self.scope_attrs) >= depth:
+                    self.scope_attrs = self.scope_attrs[: depth - 1]
 
                 self.node_stack.append(payload)
 
-                # 2. Inherit active attributes up to current depth
+                # 2. Inherit active parent attributes strictly above current depth
                 inherited_attrs: Dict[str, str] = {}
-                for level_register in self.scope_attrs[:depth]:
+                for level_register in self.scope_attrs[: depth - 1]:
                     inherited_attrs.update(level_register)
 
                 current_path = "/" + "/".join(self.node_stack)
@@ -133,12 +133,21 @@ class SLAPParser:
                 key, value = payload.split(":", 1)
                 key, value = key.strip(), value.strip()
 
+                # Postfix attribute attached directly to the preceding node of equal depth
+                if (
+                    self._last_was_node
+                    and self.nodes
+                    and self.nodes[-1]["depth"] == depth
+                ):
+                    self.nodes[-1]["attributes"][key] = value
+                    continue
+
                 # Flush deeper registers on scope transition
                 if self._last_was_node:
                     self.scope_attrs = self.scope_attrs[:target_level]
                     self._last_was_node = False
                 elif len(self.scope_attrs) > target_level + 1:
-                    self.scope_attrs = self.scope_attrs[:target_level + 1]
+                    self.scope_attrs = self.scope_attrs[: target_level + 1]
 
                 while len(self.scope_attrs) <= target_level:
                     self.scope_attrs.append({})
@@ -205,4 +214,4 @@ if __name__ == "__main__":
 
     print("\n=== LOW-LEVEL NODES (parse_nodes) ===")
     pprint(parse_nodes(stream))
-
+    
