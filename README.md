@@ -129,7 +129,7 @@ SLAP deliberately rejects syntax bloat for exotic edge cases, adhering strictly 
 {"cluster_alpha":{"zone":"eu_central","security":"strict","node_01":{},"node_02":{"role":"backup"},"node_03":{"maintenance":true},"node_04":{"role":"worker"}}}
 ```
 
-*Architectural Result: Compared against compact JSON, YAML, and TOON on identical hierarchical payloads, SLAP strips away structural delimiters (`{}`, `[]`, `""`, `,`), removes bracket-closure failure vectors, and remains deterministically parseable in a single $O(N)$ pass—with optional sibling hoisting (`hoist=True`) and grouping (`group=True`) when identical attribute blocks repeat across nodes.*
+*Architectural Result: Compared against compact JSON, YAML, and TOON on identical hierarchical payloads, SLAP strips away structural delimiters (`{}`, `[]`, `""`, `,`), removes bracket-closure failure vectors, and remains deterministically parseable in a single O(N) pass—with optional sibling hoisting (`hoist=True`) and grouping (`group=True`) when identical attribute blocks repeat across nodes.*
 
 ---
 
