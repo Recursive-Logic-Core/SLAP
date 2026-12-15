@@ -87,17 +87,17 @@ class SLAPParser:
                         for i, reg in enumerate(self.scope_attrs)
                     ]
 
-                # 1. Unwind stack down to node depth and clear sibling-level registers
+                # 1. Unwind stack down to node depth; keep active registers up to current depth
                 while len(self.node_stack) >= depth:
                     self.node_stack.pop()
-                if len(self.scope_attrs) >= depth:
-                    self.scope_attrs = self.scope_attrs[: depth - 1]
+                if len(self.scope_attrs) > depth:
+                    self.scope_attrs = self.scope_attrs[:depth]
 
                 self.node_stack.append(payload)
 
-                # 2. Inherit active parent attributes strictly above current depth
+                # 2. Inherit active attributes up to and including current depth
                 inherited_attrs: Dict[str, str] = {}
-                for level_register in self.scope_attrs[: depth - 1]:
+                for level_register in self.scope_attrs[:depth]:
                     inherited_attrs.update(level_register)
 
                 current_path = "/" + "/".join(self.node_stack)
@@ -132,15 +132,6 @@ class SLAPParser:
 
                 key, value = payload.split(":", 1)
                 key, value = key.strip(), value.strip()
-
-                # Postfix attribute attached directly to the preceding node of equal depth
-                if (
-                    self._last_was_node
-                    and self.nodes
-                    and self.nodes[-1]["depth"] == depth
-                ):
-                    self.nodes[-1]["attributes"][key] = value
-                    continue
 
                 # Flush deeper registers on scope transition
                 if self._last_was_node:
@@ -199,14 +190,16 @@ def parse_nodes(slap_text: str) -> List[Dict[str, Any]]:
 
 if __name__ == "__main__":
     stream = """
-    -cluster_alpha
     .zone:eu_central
     .security:strict
+    -cluster_alpha
     --node_01
     ..role:backup
     --node_02
     ..maintenance:true
     --node_03
+    ..
+    --node_04
     """
 
     print("=== HIGH-LEVEL DICT (loads) ===")
