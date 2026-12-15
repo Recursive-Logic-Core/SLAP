@@ -112,9 +112,9 @@ SLAP deliberately rejects syntax bloat for exotic edge cases, adhering strictly 
 
 ### SLAP Representation (In-Memory Prompt Stream)
 ```text
--cluster_alpha
 .zone:eu_central
 .security:strict
+-cluster_alpha
 --node_01
 ..role:backup
 --node_02
@@ -144,8 +144,8 @@ A minimal, lightweight reference engine for direct node extraction and AST build
 from SLAP import parse_nodes, loads
 
 raw_slap_data = """
--alpha
 .status:active
+-alpha
 --beta
 ..role:worker
 --gamma
