@@ -13,13 +13,17 @@ pip install slap-protocol
 
 ### Quickstart
 ```python
-import slap
+import slap_gateway
+from SLAP import loads, parse_nodes
 
 # Encode JSON to SLAP
-slap_stream = slap.json_to_slap('{"cluster": {"node": 1}}')
+slap_stream = slap_gateway.json_to_slap('{"cluster": {"node": 1}}')
 
 # Parse SLAP back to JSON
-json_data = slap.slap_to_json(slap_stream)
+json_data = slap_gateway.slap_to_json(slap_stream)
+
+# Or deserialize directly into a Python dict
+tree = loads(slap_stream)
 ```
 
 ### Structural Line Algorithm Path
