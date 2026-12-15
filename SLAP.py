@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pprint import pprint
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 SCALAR_KEY = "_"
 _INT = re.compile(r"^-?(0|[1-9]\d*)$")
@@ -35,10 +35,9 @@ class SLAPParser:
 
     def __init__(self) -> None:
         self.node_stack: List[str] = []
-        self.scope_attrs: List[Dict[str, str]] = []
+        self.node_attrs_stack: List[Dict[str, str]] = []
+        self.pending_attrs: Dict[int, Dict[str, str]] = {}
         self.nodes: List[Dict[str, Any]] = []
-        self._last_was_node: bool = False
-        self._block_levels: Set[int] = set()
 
     @staticmethod
     def _count_prefix(line: str, char: str) -> int:
@@ -67,10 +66,9 @@ class SLAPParser:
     def parse_nodes(self, text: str) -> List[Dict[str, Any]]:
         """Parses a SLAP stream into a flat sequence of immutable node records."""
         self.node_stack = []
-        self.scope_attrs = []
+        self.node_attrs_stack = []
+        self.pending_attrs = {}
         self.nodes = []
-        self._last_was_node = False
-        self._block_levels = set()
 
         for raw_line in text.splitlines():
             token = self._parse_line(raw_line)
@@ -79,52 +77,10 @@ class SLAPParser:
 
             token_type, depth, payload = token
 
-            if token_type == "node":
-                # Root boundary isolation: Only registers declared directly prior survive
-                if depth == 1:
-                    self.scope_attrs = [
-                        reg if i in self._block_levels else {}
-                        for i, reg in enumerate(self.scope_attrs)
-                    ]
-
-                # 1. Unwind stack down to node depth; keep active registers up to current depth
-                while len(self.node_stack) >= depth:
-                    self.node_stack.pop()
-                if len(self.scope_attrs) > depth:
-                    self.scope_attrs = self.scope_attrs[:depth]
-
-                self.node_stack.append(payload)
-
-                # 2. Inherit active attributes up to and including current depth
-                inherited_attrs: Dict[str, str] = {}
-                for level_register in self.scope_attrs[:depth]:
-                    inherited_attrs.update(level_register)
-
-                current_path = "/" + "/".join(self.node_stack)
-                parent_path = (
-                    "/" + "/".join(self.node_stack[:-1])
-                    if len(self.node_stack) > 1
-                    else None
-                )
-
-                # 3. Commit immutable node record
-                self.nodes.append({
-                    "id": payload,
-                    "depth": depth,
-                    "path": current_path,
-                    "parent": parent_path,
-                    "attributes": inherited_attrs,
-                })
-                self._last_was_node = True
-                self._block_levels = set()
-
-            elif token_type == "attr":
-                target_level = depth - 1
-
-                # Bare register reset (e.g. "..")
+            if token_type == "attr":
+                # Bare dot line clears pending attributes for this depth
                 if payload == "":
-                    self.scope_attrs = self.scope_attrs[:target_level]
-                    self._last_was_node = False
+                    self.pending_attrs.pop(depth, None)
                     continue
 
                 if ":" not in payload:
@@ -133,18 +89,45 @@ class SLAPParser:
                 key, value = payload.split(":", 1)
                 key, value = key.strip(), value.strip()
 
-                # Flush deeper registers on scope transition
-                if self._last_was_node:
-                    self.scope_attrs = self.scope_attrs[:target_level]
-                    self._last_was_node = False
-                elif len(self.scope_attrs) > target_level + 1:
-                    self.scope_attrs = self.scope_attrs[: target_level + 1]
+                if depth not in self.pending_attrs:
+                    self.pending_attrs[depth] = {}
+                self.pending_attrs[depth][key] = value
 
-                while len(self.scope_attrs) <= target_level:
-                    self.scope_attrs.append({})
+            elif token_type == "node":
+                # 1. Unwind active ancestor stacks strictly down to parent depth (depth - 1)
+                while len(self.node_stack) >= depth:
+                    self.node_stack.pop()
+                    self.node_attrs_stack.pop()
 
-                self.scope_attrs[target_level][key] = value
-                self._block_levels.add(target_level)
+                # 2. Consume one-shot attributes declared directly for this depth (and clear deeper stale pending)
+                own_attrs = self.pending_attrs.pop(depth, {})
+                for d in [k for k in self.pending_attrs if k > depth]:
+                    del self.pending_attrs[d]
+
+                # 3. Inherit strictly from active ancestors + own consumed attributes
+                effective_attrs: Dict[str, str] = {}
+                for ancestor_attrs in self.node_attrs_stack:
+                    effective_attrs.update(ancestor_attrs)
+                effective_attrs.update(own_attrs)
+
+                self.node_stack.append(payload)
+                self.node_attrs_stack.append(effective_attrs)
+
+                current_path = "/" + "/".join(self.node_stack)
+                parent_path = (
+                    "/" + "/".join(self.node_stack[:-1])
+                    if len(self.node_stack) > 1
+                    else None
+                )
+
+                # 4. Commit immutable node record
+                self.nodes.append({
+                    "id": payload,
+                    "depth": depth,
+                    "path": current_path,
+                    "parent": parent_path,
+                    "attributes": dict(effective_attrs),
+                })
 
         return self.nodes
 
@@ -189,22 +172,31 @@ def parse_nodes(slap_text: str) -> List[Dict[str, Any]]:
 
 
 if __name__ == "__main__":
-    stream = """
+    # Case 1: Vertical inheritance chain (--child_node -> ---grandchild_node)
+    stream_chain = """
     .zone:eu_central
-    .security:strict
     -cluster_alpha
+    ..role:worker
+    ..status:active
     --node_01
-    ..role:backup
+    ---subnode_01
     --node_02
-    ..maintenance:true
-    --node_03
-    ..
-    --node_04
     """
 
-    print("=== HIGH-LEVEL DICT (loads) ===")
-    pprint(loads(stream))
+    # Case 2: Shared parent group (--node_group -> ---node_01 / ---node_02)
+    stream_group = """
+    .zone:eu_central
+    -cluster_alpha
+    ..role:worker
+    ..status:active
+    --node_group
+    ---node_01
+    ---node_02
+    """
 
-    print("\n=== LOW-LEVEL NODES (parse_nodes) ===")
-    pprint(parse_nodes(stream))
+    print("=== CASE 1: VERTICAL CHAIN ===")
+    pprint(parse_nodes(stream_chain))
+
+    print("\n=== CASE 2: SHARED PARENT GROUP ===")
+    pprint(parse_nodes(stream_group))
     
