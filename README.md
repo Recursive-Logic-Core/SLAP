@@ -32,8 +32,8 @@ json_data = slap.slap_to_json(slap_stream)
 
 </div>
 
-> **Deterministic Protocol Specification**  
-> Designed and specified by Architect M.M.M. Python code provided as a standalone reference implementation artifact.
+> **Deterministic Protocol Specification (Revised & Simplified)**  
+> Designed and specified by Architect M.M.M. The protocol has been refined and simplified to a uniform **one-shot pre-node binding and strict ancestor-tree inheritance** model, eliminating special-case register resets and sibling state bleed across all depth levels. Python code provided as a standalone reference implementation artifact.
 >
 > **Operational Scope: Where SLAP Operates**  
 > **SLAP is not a persistent storage engine or a replacement for binary transport protocols (such as Protocol Buffers or CBOR).**  
@@ -53,7 +53,7 @@ Modern data serialization formats (JSON, YAML, XML) carry massive historical bal
 
 1. **Zero Syntax Overhead:** Only semantic data and explicit prefix markers exist. Structural depth is declared strictly at index `0` of each line.
 2. **Deterministic Single-Pass Parsing (O(N)):** Evaluated strictly line-by-line using a lightweight finite-state machine. No lookaheads, no backtrack buffers, and no recursion overhead.
-3. **Cascading State Inheritance & Dynamic Scope:** Attributes defined at depth $N$ attach to the node declared at depth $N$ immediately after them and cascade forward to all subsequent child nodes. Prior siblings remain completely immutable.
+3. **One-Shot Pre-Node Binding & Tree Inheritance:** Attributes declared at depth $N$ bind exclusively to the single next node declared at depth $N$ and are consumed immediately upon attachment. Descendant nodes ($N+1, N+2, \dots$) inherit strictly along the active ancestor tree path, removing sibling bleed and register-reset edge cases.
 4. **Visual Depth Indexing & Strict Identifiers:** Eliminates ambiguous whitespace within identifiers (using `_`), making structural misalignment immediately visible.
 5. **Drop-in In-Memory Gateway:** Persistence layers remain standard (JSON/SQL). SLAP operates strictly in-memory prior to model ingestion to eliminate token bloat.
 
@@ -75,20 +75,20 @@ Comparing prefix-based hierarchies to bracketed formats often introduces false e
 ## Syntax Specification
 
 ### 1. Entities & Objects (`-`, `--`, `---`)
-- `-` declares a root entity (resets previous context).
+- `-` declares a root entity (depth 1).
 - Each additional `-` increases the hierarchical depth level ($N+1$).
 - Node identifiers use underscores for separation (`cluster_alpha`, `node_01`).
 
 ### 2. Attributes & States (`.`, `..`, `...`)
-- **Prefix Depth Binding & Forward Attachment:** The dot count strictly targets that specific hierarchical register (`.` = Depth 1, `..` = Depth 2, etc.). Attributes declared at depth $N$ bind to the node declared at depth $N$ immediately after them and cascade down to all subsequent child nodes ($N+1$).
-- **Strict Forward Causality:** Attributes apply exclusively to downstream nodes declared after the attribute statement. Prior siblings remain completely immutable.
-- **Scope Isolation & Transition:** Declaring a new attribute block at depth $N$ flushes the active register at depth $N$ and clears all deeper child registers. Sub-nodes inherit strictly the currently active scope stack, preventing data bleed across sibling branches.
-- **Explicit Register Reset (Empty States):** A bare dot line matching depth $N$ (e.g. `..`) flushes that depth and all deeper registers. It is the canonical operator to declare that a subsequent sibling carries zero own attributes after a predecessor that declared them.
+- **One-Shot Pre-Node Binding:** The dot count strictly targets that specific hierarchical depth (`.` = Depth 1, `..` = Depth 2, etc.). Consecutive attributes declared at depth $N$ accumulate into a pending block and attach **exclusively to the single next node** declared at depth $N$.
+- **Immediate Consumption (Zero Sibling Bleed):** Once the target node at depth $N$ is parsed, its pending attribute buffer is immediately cleared. Subsequent sibling nodes at depth $N$ start clean with zero inherited sibling state unless preceded by their own explicit attribute block.
+- **Strict Ancestor Tree Inheritance:** Child nodes ($N+1, N+2, \dots$) automatically inherit the effective attributes of their active parent and ancestor nodes. Shared attributes across multiple sibling nodes are expressed either vertically (parent-to-child chain) or by grouping siblings under a shared parent node carrying those attributes.
+- **Pending Buffer Clear (Empty Dot Line):** A bare dot line matching depth $N$ (e.g. `..`) clears any unconsumed pending attributes staged for depth $N$.
 - **Key-Value Splitting:** Evaluated strictly on the first occurrence of `:`. Subsequent colons are preserved as literal string content, natively supporting timestamps, URLs, and encoded values without escape characters.
 
 ### 3. Delimiters, Scoping & Parser Contracts
 - **Key-Value Splitting:** Parsers evaluate key-value pairs strictly on the first occurrence of `:`. Subsequent colons are preserved as literal string content, natively supporting timestamps, URLs, and encoded values without escape characters.
-- **Discrete State Isolation (Scope Resets):** Attribute registers are level-isolated. When a new attribute block appears at depth $N$ after node declarations, all registers from depth $N$ downwards are cleanly flushed. State combinations are achieved through hierarchical depth specialization, guaranteeing strict single-parent lineage and $O(N)$ deterministic evaluation.
+- **Uniform Depth Invariant (No Special Cases):** Every depth level ($1 \dots N$) obeys the exact same one-shot consumption and ancestor-stack inheritance rule. Unwinding the node stack to depth $N$ automatically discards all deeper ancestor states and any unconsumed deeper pending attributes.
 - **Execution-Order Invariant:** SLAP is an execution-ordered stream, not an unordered associative map. Line order carries semantic causality and is an intentional architectural invariant.
 
 ---
@@ -98,10 +98,10 @@ Comparing prefix-based hierarchies to bracketed formats often introduces false e
 SLAP deliberately rejects syntax bloat for exotic edge cases, adhering strictly to single-character prefixes and downstream causality:
 
 - **No Specialized Syntax for Corner Cases:**  
-  Complex, disjoint, or non-linear state requirements do not require new syntax operators. They are mapped using the existing primitives (`-`, `.`) through deliberate structural explicitness (e.g., branch isolation or localized redeclaration).
+  Complex, disjoint, or shared state requirements do not require new syntax operators. Shared attributes across siblings are mapped using standard tree hierarchy (either chaining child under parent or placing siblings under a shared parent node).
   
 - **Graceful Structural Redundancy:**  
-  In scenarios where strict state isolation requires breaking a shared cascade, authors simply introduce an explicit intermediate node or repeat an attribute. Even when intentionally redundant, SLAP's character payload and token density remain comparable or superior to equivalent multi-level JSON/YAML envelopes.
+  Because attributes are consumed one-shot per node and never bleed across siblings, state isolation requires zero reset markers. Even when repeating localized attributes on independent siblings, SLAP's character payload and token density remain substantially lower than equivalent multi-level JSON/YAML envelopes.
 
 - **Invariant Parser Contract:**  
   The reference engine (`SLAP.py`) evaluates strictly line-by-line in a single pass (O(N)). It requires zero lookahead buffers and does not negotiate data validity. Whether a tree is hyper-compressed or structurally explicit, the parsing behavior remains entirely deterministic.
@@ -115,12 +115,12 @@ SLAP deliberately rejects syntax bloat for exotic edge cases, adhering strictly 
 .zone:eu_central
 .security:strict
 -cluster_alpha
---node_01
 ..role:backup
---node_02
+--node_01
 ..maintenance:true
---node_03
+--node_02
 ..role:worker
+--node_03
 --node_04
 ```
 
@@ -146,12 +146,12 @@ from SLAP import parse_nodes, loads
 raw_slap_data = """
 .status:active
 -alpha
---beta
 ..role:worker
---gamma
+--beta
 ..maintenance:true
---delta
+--gamma
 ..role:standby
+--delta
 --epsilon
 """
 
