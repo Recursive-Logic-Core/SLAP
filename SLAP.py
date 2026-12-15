@@ -146,18 +146,28 @@ def nodes_to_tree(nodes: List[Dict[str, Any]], coerce: bool = True) -> Dict[str,
         (stack[-1]["kids"] if stack else roots).append(rec)
         stack.append(rec)
 
-    def build(rec: Dict[str, Any]) -> Any:
+    def build(rec: Dict[str, Any], parent_attrs: Dict[str, str]) -> Any:
         attrs, kids = rec["n"]["attributes"], rec["kids"]
-        if not kids and SCALAR_KEY in attrs:
-            return conv(attrs[SCALAR_KEY])
+        own_attrs = {
+            k: v for k, v in attrs.items() if parent_attrs.get(k) != v
+        }
+
+        if not kids and SCALAR_KEY in own_attrs:
+            return conv(own_attrs[SCALAR_KEY])
         if kids and [k["n"]["id"] for k in kids] == [str(i) for i in range(len(kids))]:
-            return [build(k) for k in kids]
-        out = {k: conv(v) for k, v in attrs.items() if k != SCALAR_KEY}
+            return [build(k, attrs) for k in kids]
+
+        out = {k: conv(v) for k, v in own_attrs.items() if k != SCALAR_KEY}
         for k in kids:
-            out[k["n"]["id"]] = build(k)
+            kid_id = k["n"]["id"]
+            if kid_id.startswith("_") and kid_id != SCALAR_KEY and k["kids"]:
+                for grandkid in k["kids"]:
+                    out[grandkid["n"]["id"]] = build(grandkid, attrs)
+            else:
+                out[kid_id] = build(k, attrs)
         return out
 
-    return {r["n"]["id"]: build(r) for r in roots}
+    return {r["n"]["id"]: build(r, {}) for r in roots}
 
 
 def loads(slap_text: str, coerce: bool = True) -> Dict[str, Any]:
