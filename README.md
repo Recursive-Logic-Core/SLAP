@@ -82,7 +82,7 @@ Comparing prefix-based hierarchies to bracketed formats often introduces false e
 ### 2. Attributes & States (`.`, `..`, `...`)
 - **One-Shot Pre-Node Binding:** The dot count strictly targets that specific hierarchical depth (`.` = Depth 1, `..` = Depth 2, etc.). Consecutive attributes declared at depth $N$ accumulate into a pending block and attach **exclusively to the single next node** declared at depth $N$.
 - **Immediate Consumption (Zero Sibling Bleed):** Once the target node at depth $N$ is parsed, its pending attribute buffer is immediately cleared. Subsequent sibling nodes at depth $N$ start clean with zero inherited sibling state unless preceded by their own explicit attribute block.
-- **Strict Ancestor Tree Inheritance:** Child nodes ($N+1, N+2, \dots$) automatically inherit the effective attributes of their active parent and ancestor nodes. Shared attributes across multiple sibling nodes are expressed either vertically (parent-to-child chain) or by grouping siblings under a shared parent node carrying those attributes.
+- **Strict Ancestor Tree Inheritance & Sibling Preservation:** Child nodes ($N+1, N+2, \dots$) automatically inherit the effective attributes of their active parent and ancestor nodes. To share attributes across multiple sibling nodes without turning siblings into parent-child chains, group those siblings under a synthetic parent node prefixed with `_` followed by the shared attribute keys (`--_role_status`).
 - **Pending Buffer Clear (Empty Dot Line):** A bare dot line matching depth $N$ (e.g. `..`) clears any unconsumed pending attributes staged for depth $N$.
 
 ### 3. Delimiters, Scoping & Parser Contracts
@@ -97,13 +97,31 @@ Comparing prefix-based hierarchies to bracketed formats often introduces false e
 SLAP deliberately rejects syntax bloat for exotic edge cases, adhering strictly to single-character prefixes and downstream causality:
 
 - **No Specialized Syntax for Corner Cases:**  
-  Complex, disjoint, or shared state requirements do not require new syntax operators. Shared attributes across siblings are mapped using standard tree hierarchy (either chaining child under parent or placing siblings under a shared parent node).
+  Complex, disjoint, or shared state requirements do not require new syntax operators. Shared attributes across siblings are mapped using standard tree hierarchy (placing siblings under a shared parent node).
   
 - **Graceful Structural Redundancy:**  
   Because attributes are consumed one-shot per node and never bleed across siblings, state isolation requires zero reset markers. Even when repeating localized attributes on independent siblings, SLAP's character payload and token density remain substantially lower than equivalent multi-level JSON/YAML envelopes.
 
 - **Invariant Parser Contract:**  
   The reference engine (`SLAP.py`) evaluates strictly line-by-line in a single pass (O(N)). It requires zero lookahead buffers and does not negotiate data validity. Whether a tree is hyper-compressed or structurally explicit, the parsing behavior remains entirely deterministic.
+
+### Sharing Attributes Across Siblings (`_` Grouping)
+When multiple siblings share identical attributes, they stay at the same hierarchical depth under a synthetic `_`-prefixed carrier node derived from the attribute keys:
+
+```text
+.zone:eu_central
+-cluster_alpha
+..role:worker
+..status:active
+--_role_status
+---node_01
+---node_02
+..role:backup
+--node_03
+```
+
+- `node_01` and `node_02` remain siblings at depth 3 and both inherit `zone: eu_central`, `role: worker`, and `status: active`.
+- During JSON reconstruction (`loads()` or `slap_to_json()`), synthetic `_`-prefixed carrier nodes automatically dissolve back into flat sibling objects under `cluster_alpha`.
 
 ---
 
@@ -180,6 +198,7 @@ Admins and DevOps can also run `slap_gateway.py` directly from the command line:
 
 ```bash
 python slap_gateway.py config.json -o config.slap
+python slap_gateway.py config.json --hoist --group -o config.slap
 python slap_gateway.py --to-json telemetry.slap -o telemetry.json
 ```
 
