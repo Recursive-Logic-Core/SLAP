@@ -84,7 +84,6 @@ Comparing prefix-based hierarchies to bracketed formats often introduces false e
 - **Immediate Consumption (Zero Sibling Bleed):** Once the target node at depth $N$ is parsed, its pending attribute buffer is immediately cleared. Subsequent sibling nodes at depth $N$ start clean with zero inherited sibling state unless preceded by their own explicit attribute block.
 - **Strict Ancestor Tree Inheritance:** Child nodes ($N+1, N+2, \dots$) automatically inherit the effective attributes of their active parent and ancestor nodes. Shared attributes across multiple sibling nodes are expressed either vertically (parent-to-child chain) or by grouping siblings under a shared parent node carrying those attributes.
 - **Pending Buffer Clear (Empty Dot Line):** A bare dot line matching depth $N$ (e.g. `..`) clears any unconsumed pending attributes staged for depth $N$.
-- **Key-Value Splitting:** Evaluated strictly on the first occurrence of `:`. Subsequent colons are preserved as literal string content, natively supporting timestamps, URLs, and encoded values without escape characters.
 
 ### 3. Delimiters, Scoping & Parser Contracts
 - **Key-Value Splitting:** Parsers evaluate key-value pairs strictly on the first occurrence of `:`. Subsequent colons are preserved as literal string content, natively supporting timestamps, URLs, and encoded values without escape characters.
@@ -126,7 +125,7 @@ SLAP deliberately rejects syntax bloat for exotic edge cases, adhering strictly 
 
 ### Compact JSON Representation (Equivalent Logical Tree)
 ```json
-{"cluster_alpha":{"zone":"eu_central","security":"strict","node_01":{},"node_02":{"role":"backup"},"node_03":{"maintenance":true},"node_04":{"role":"worker"}}}
+{"cluster_alpha":{"zone":"eu_central","security":"strict","node_01":{"role":"backup"},"node_02":{"maintenance":true},"node_03":{"role":"worker"},"node_04":{}}}
 ```
 
 *Architectural Result: Compared against compact JSON, YAML, and TOON on identical hierarchical payloads, SLAP strips away structural delimiters (`{}`, `[]`, `""`, `,`), removes bracket-closure failure vectors, and remains deterministically parseable in a single O(N) pass—with optional sibling hoisting (`hoist=True`) and grouping (`group=True`) when identical attribute blocks repeat across nodes.*
